@@ -24,6 +24,8 @@ AI Content Filter is a [Millennium](https://steambrew.app) plugin for the Steam 
 
 > **⚠ Requires Millennium.** Install [Millennium](https://steambrew.app) for Steam first. The plugin was built and tested with Millennium 3.6 on Windows.
 
+> **Store page not filtered?** Press **F5** on it. Millennium 3.9.0 and later has a bug that can stop plugins from starting on some store pages; refreshing the page usually gets around it. A fix is proposed in [Millennium #1090](https://github.com/SteamClientHomebrew/Millennium/pull/1090).
+
 ## ✨ Key Features
 
 - 🙈 **Three ways to filter** — hide AI games completely, blur them behind a click-to-show veil, or just mark them with an **AI** badge.
