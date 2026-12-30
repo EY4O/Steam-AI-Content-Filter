@@ -20,16 +20,18 @@ interface Settings {
 const DEFAULTS: Settings = { mode: 'hide', cache_days: 7, cache_epoch: 0, allowlist: [], keep_owned: true, keep_wishlisted: true, show_counter: true };
 // Settings are edited in Steam's Quick Access menu, outside this page; poll while the page is visible.
 const SETTINGS_POLL_MS = 3000;
+const USER_DATA_TIMEOUT_MS = 10_000;
 
 let warnedSettings = false;
 
-async function loadSettings(): Promise<Settings> {
+/** The current settings, or null if the backend couldn't be read. */
+async function loadSettings(): Promise<Settings | null> {
 	try {
 		return { ...DEFAULTS, ...fromBackend<Partial<Settings>>(await backend.get_settings()) };
 	} catch (err) {
-		if (!warnedSettings) console.warn('[AI Content Filter] using default settings:', err);
+		if (!warnedSettings) console.warn('[AI Content Filter] could not read settings:', err);
 		warnedSettings = true;
-		return DEFAULTS;
+		return null;
 	}
 }
 
@@ -43,7 +45,10 @@ interface UserData {
 /** The signed-in user's owned and wishlisted apps, from the same endpoint the store itself uses. */
 async function loadUserData(): Promise<UserData> {
 	try {
-		const res = await fetch('/dynamicstore/userdata/', { credentials: 'include' });
+		const res = await fetch('/dynamicstore/userdata/', {
+			credentials: 'include',
+			signal: AbortSignal.timeout(USER_DATA_TIMEOUT_MS),
+		});
 		const data = res.ok ? await res.json() : {};
 		const ids = (list: unknown) => new Set(Array.isArray(list) ? list.map(Number).filter(Number.isFinite) : []);
 		return { owned: ids(data.rgOwnedApps), wishlisted: ids(data.rgWishlist) };
@@ -133,8 +138,9 @@ export default async function main() {
 	if (location.hostname !== 'store.steampowered.com' || window.top !== window) return;
 
 	const [initialSettings, user] = await Promise.all([loadSettings(), loadUserData()]);
-	let settings = initialSettings;
-	initCache(settings.cache_days, settings.cache_epoch);
+	let settings = initialSettings ?? DEFAULTS;
+	// Without the real epoch, leave the cache alone; the next successful poll checks it.
+	initCache(settings.cache_days, initialSettings ? settings.cache_epoch : null);
 
 	await domReady();
 	injectStyles();
@@ -156,6 +162,8 @@ export default async function main() {
 	const refresh = async () => {
 		if (document.hidden) return;
 		const next = await loadSettings();
+		// Keep the settings we have rather than dropping the user's mode and allowlist.
+		if (!next) return;
 		const json = JSON.stringify(next);
 		if (json === lastJson) return;
 		lastJson = json;

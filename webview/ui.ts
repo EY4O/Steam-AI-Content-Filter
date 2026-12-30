@@ -3,9 +3,10 @@
 export type Mode = 'hide' | 'blur' | 'badge';
 
 const STYLE = `
-.aicf-hidden { display: none !important; }
-.aicf-rel { position: relative !important; }
-.aicf-blur > :not(.aicf-veil) { filter: blur(10px) grayscale(1) !important; opacity: .55; }
+/* Marks on Steam's own elements are data attributes: React overwrites class names when it re-renders. */
+[data-aicf="hide"] { display: none !important; }
+[data-aicf-rel] { position: relative !important; }
+[data-aicf="blur"] > :not(.aicf-veil) { filter: blur(10px) grayscale(1) !important; opacity: .55; }
 .aicf-veil {
 	position: absolute; inset: 0; z-index: 20;
 	display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 4px;
@@ -91,7 +92,7 @@ export function injectStyles() {
 }
 
 function ensurePositioned(el: HTMLElement) {
-	if (getComputedStyle(el).position === 'static') el.classList.add('aicf-rel');
+	if (getComputedStyle(el).position === 'static') el.dataset.aicfRel = '';
 }
 
 const pill = () => '<span class="aicf-pill" aria-hidden="true">AI</span>';
@@ -169,10 +170,7 @@ export function markEntry(container: HTMLElement, mode: Mode, info: EntryInfo = 
 	if (container.dataset.aicf) return;
 	container.dataset.aicf = mode;
 
-	if (mode === 'hide') {
-		container.classList.add('aicf-hidden');
-		return;
-	}
+	if (mode === 'hide') return;
 
 	const said = info.notes ? ` The developers say: ${info.notes}` : '';
 	if (mode === 'badge') {
@@ -189,7 +187,6 @@ export function markEntry(container: HTMLElement, mode: Mode, info: EntryInfo = 
 	}
 
 	ensurePositioned(container);
-	container.classList.add('aicf-blur');
 	const veil = document.createElement('div');
 	veil.className = 'aicf-veil';
 	veil.tabIndex = 0;
@@ -201,7 +198,8 @@ export function markEntry(container: HTMLElement, mode: Mode, info: EntryInfo = 
 		e.preventDefault();
 		e.stopPropagation();
 		tip?.setAttribute('hidden', '');
-		container.classList.remove('aicf-blur');
+		// Still marked, so the scanner doesn't blur it again.
+		container.dataset.aicf = 'shown';
 		veil.remove();
 	};
 	veil.addEventListener('click', reveal, { capture: true });
@@ -214,8 +212,8 @@ export function markEntry(container: HTMLElement, mode: Mode, info: EntryInfo = 
 /** Undo markEntry: the element got recycled for another app, or the settings changed. */
 export function unmarkEntry(container: HTMLElement) {
 	delete container.dataset.aicf;
-	container.classList.remove('aicf-hidden', 'aicf-blur', 'aicf-rel');
-	container.querySelectorAll('.aicf-rel').forEach((n) => n.classList.remove('aicf-rel'));
+	delete container.dataset.aicfRel;
+	container.querySelectorAll<HTMLElement>('[data-aicf-rel]').forEach((n) => delete n.dataset.aicfRel);
 	container.querySelectorAll(':scope > .aicf-veil, .aicf-badge').forEach((n) => n.remove());
 }
 

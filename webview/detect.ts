@@ -3,8 +3,8 @@
  *
  * Steam renders both the Mature Content Description and the AI disclosure as
  * `<div id="game_area_content_descriptors"><h2>…</h2>`, and the heading is
- * localised. Neither appdetails nor IStoreBrowseService expose the disclosure,
- * so the store page HTML is the only source.
+ * localised. This covers a game's own page and the store-page fallback; list
+ * lookups normally get the disclosure from IStoreBrowseService (see checker.ts).
  */
 
 // Headings as Steam serves them, one per store language (collected 2026-11-01).

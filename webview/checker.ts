@@ -28,6 +28,9 @@ const BATCH_CONCURRENCY = 2;
 // Short wait so apps that scroll into view together share one request.
 const BATCH_GATHER_MS = 50;
 const API_DOWN_PAUSE_MS = 5 * 60 * 1000;
+// A request that never answers would otherwise hold its queue slot forever.
+const API_TIMEOUT_MS = 15_000;
+const PAGE_TIMEOUT_MS = 20_000;
 // Enough for the tooltip; keeps the localStorage cache small.
 const NOTES_MAX = 600;
 // The content descriptors sit just above the system requirements; nothing after them matters.
@@ -36,6 +39,8 @@ const END_OF_DESCRIPTORS = /class="game_page_autocollapse sys_req"|id="game_area
 type Entry = [verdict: Verdict, checkedAt: number, notes?: string];
 
 let cache: Record<string, Entry> = {};
+// The stored epoch the in-memory cache belongs to.
+let cacheEpoch: string | null = null;
 let ttlMs = 7 * DAY_MS;
 let saveTimer: number | undefined;
 
@@ -43,15 +48,17 @@ function isFresh(entry: Entry, now = Date.now()) {
 	return now - entry[1] < (entry[0] === 'unknown' ? UNKNOWN_TTL_MS : ttlMs);
 }
 
-export function initCache(cacheDays: number, epoch: number) {
+/** Load the saved verdicts; pass a null epoch when it isn't known, to keep them as they are. */
+export function initCache(cacheDays: number, epoch: number | null) {
 	setCacheDays(cacheDays);
 	try {
 		OLD_CACHE_KEYS.forEach((key) => localStorage.removeItem(key));
-		if (localStorage.getItem(EPOCH_KEY) !== String(epoch)) {
+		if (epoch !== null && localStorage.getItem(EPOCH_KEY) !== String(epoch)) {
 			localStorage.removeItem(CACHE_KEY);
 			localStorage.setItem(EPOCH_KEY, String(epoch));
 		}
-		cache = JSON.parse(localStorage.getItem(CACHE_KEY) ?? '{}') ?? {};
+		cacheEpoch = localStorage.getItem(EPOCH_KEY);
+		cache = readStored();
 	} catch {
 		cache = {};
 	}
@@ -68,6 +75,10 @@ export function initCache(cacheDays: number, epoch: number) {
 	if (pruned) persist();
 }
 
+function readStored(): Record<string, Entry> {
+	return JSON.parse(localStorage.getItem(CACHE_KEY) ?? '{}') ?? {};
+}
+
 export function setCacheDays(cacheDays: number) {
 	ttlMs = Math.max(1, Number(cacheDays) || 7) * DAY_MS;
 }
@@ -76,11 +87,23 @@ function persist() {
 	clearTimeout(saveTimer);
 	saveTimer = window.setTimeout(() => {
 		try {
+			// Another page cleared the cache; these verdicts predate that, so don't bring them back.
+			if (localStorage.getItem(EPOCH_KEY) !== cacheEpoch) return;
+			mergeStored();
 			localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
 		} catch {
 			// storage full or unavailable: the in-memory cache still works for this page
 		}
 	}, 500);
+}
+
+/** Take over what other open store pages saved since this one loaded, so saving doesn't drop it. */
+function mergeStored() {
+	const now = Date.now();
+	for (const [appid, entry] of Object.entries(readStored())) {
+		if (!Array.isArray(entry) || !isFresh(entry, now)) continue;
+		if (!cache[appid] || cache[appid][1] < entry[1]) cache[appid] = entry;
+	}
 }
 
 export function cachedVerdict(appid: number): Verdict | undefined {
@@ -126,8 +149,10 @@ async function readUntilDescriptors(res: Response): Promise<string> {
 }
 
 async function lookup(appid: number): Promise<Found> {
-	const res = await fetch(`/app/${appid}/`, { credentials: 'include' });
+	const res = await fetch(`/app/${appid}/`, { credentials: 'include', signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
 	if (res.status === 429) throw new RateLimited();
+	// A server error says nothing about the game; throwing keeps it out of the cache.
+	if (res.status >= 500) throw new Error(`store page HTTP ${res.status}`);
 	if (!res.ok) return { verdict: 'unknown' };
 	const html = await readUntilDescriptors(res);
 
@@ -167,7 +192,10 @@ async function lookupBatch(appids: number[]): Promise<Map<number, Found>> {
 		context: { language: 'english', country_code: storeCountry() },
 		data_request: { include_extra_details: true },
 	};
-	const res = await fetch(`${GET_ITEMS}?input_json=${encodeURIComponent(JSON.stringify(input))}`, { credentials: 'omit' });
+	const res = await fetch(`${GET_ITEMS}?input_json=${encodeURIComponent(JSON.stringify(input))}`, {
+		credentials: 'omit',
+		signal: AbortSignal.timeout(API_TIMEOUT_MS),
+	});
 	if (!res.ok) throw new Error(`GetItems HTTP ${res.status}`);
 	const items: any[] = (await res.json())?.response?.store_items;
 	if (!Array.isArray(items)) throw new Error('GetItems: no store_items');

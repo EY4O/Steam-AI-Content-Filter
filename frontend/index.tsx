@@ -89,6 +89,7 @@ const SettingsContent = () => {
 					onClick={async () => {
 						await backend.clear_cache();
 						setCleared(true);
+						setTimeout(() => setCleared(false), 2000);
 					}}
 				>
 					{cleared ? 'Cleared' : 'Clear cache'}

@@ -7,6 +7,7 @@ backend/         Lua backend: settings, allowlist, RPC functions (age-gated fetc
 frontend/        Settings panel shown in Steam's main UI (React/TSX)
 webview/         Store-page script: detection, checks and cache, list scanner, UI
 resources/       Static assets (icon)
+test/            Automated tests for the store-page script
 docs/            this file, README images and the demo video
 millennium.toml  Plugin manifest and compiler settings
 ```
@@ -42,7 +43,11 @@ Logs are under **Steam → Millennium → Logs → AI Content Filter**. The stor
 
 ## Tests
 
-There is no automated test suite yet. Before a release, check by hand in the Steam client:
+```bash
+npm test
+```
+
+The tests in `test/` run the store-page script in a simulated page (Node.js 22+) and cover settings, the verdict cache, failed requests and hiding. They don't touch Steam, so before a release also check by hand in the Steam client:
 
 | Area | Check |
 |---|---|
